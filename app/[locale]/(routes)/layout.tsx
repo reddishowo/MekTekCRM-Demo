@@ -1,0 +1,81 @@
+import { getServerSession } from "@/lib/session";
+
+import { authOptions } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+
+import { Metadata } from "next";
+import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
+import { AppSidebar } from "./components/app-sidebar";
+
+export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL! || "http://localhost:3000"
+  ),
+  title: "MekTek-CRM",
+  description:
+    "Clickable portfolio workspace for service orders, customers, catalog items, payments, invoices, and WhatsApp-style updates.",
+  openGraph: {
+    images: [
+      {
+        url: "/images/opengraph-image.png",
+        width: 1200,
+        height: 630,
+          alt: "MekTek-CRM",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    images: [
+      {
+        url: "/images/opengraph-image.png",
+        width: 1200,
+        height: 630,
+        alt: "MekTek-CRM",
+      },
+    ],
+  },
+};
+
+export default async function AppLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const session = await getServerSession(authOptions);
+
+  //console.log(session, "session");
+
+  if (!session) {
+    return redirect("/sign-in");
+  }
+
+  const user = session?.user;
+
+  if (user?.userStatus === "PENDING") {
+    return redirect("/pending");
+  }
+
+  if (user?.userStatus === "INACTIVE") {
+    return redirect("/inactive");
+  }
+
+  const cookieStore = await cookies();
+  const sidebarOpen = cookieStore.get("sidebar_state")?.value !== "false";
+
+  return (
+    <SidebarProvider defaultOpen={sidebarOpen}>
+      <AppSidebar session={session} />
+      <SidebarInset>
+        <div className="flex flex-col flex-grow overflow-y-auto h-full w-full min-w-0">
+          <div className="flex-grow py-5 w-full min-w-0">
+            <div className="w-full px-4 min-w-0">
+              {children}
+            </div>
+          </div>
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}

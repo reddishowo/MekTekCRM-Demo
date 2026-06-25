@@ -1,0 +1,66 @@
+const { execFileSync, spawn } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+
+const args = process.argv.slice(2);
+if (args[0] === "--") {
+  args.shift();
+}
+const portArgIndex = args.findIndex((arg) => arg === "--port" || arg === "-p");
+const inlinePortArg = args.find((arg) => arg.startsWith("--port="));
+const hostnameArgIndex = args.findIndex(
+  (arg) => arg === "--hostname" || arg === "-H"
+);
+const inlineHostnameArg = args.find((arg) => arg.startsWith("--hostname="));
+
+const port =
+  inlinePortArg?.split("=")[1] ||
+  (portArgIndex >= 0 ? args[portArgIndex + 1] : undefined) ||
+  process.env.PORT ||
+  "3000";
+const hostname =
+  inlineHostnameArg?.split("=")[1] ||
+  (hostnameArgIndex >= 0 ? args[hostnameArgIndex + 1] : undefined) ||
+  "localhost";
+
+console.log(`MekTek-CRM demo: http://${hostname}:${port}/en/customer`);
+
+const devCachePath = path.join(process.cwd(), ".next", "dev");
+if (
+  process.env.MEKTEK_CRM_KEEP_DEV_CACHE !== "true" &&
+  process.env.NEXTCRM_KEEP_DEV_CACHE !== "true"
+) {
+  try {
+    fs.rmSync(devCachePath, { recursive: true, force: true });
+  } catch (error) {
+    console.warn(
+      `Could not clear ${devCachePath}. Stop any running dev server and retry.`
+    );
+    console.warn(error);
+  }
+}
+
+execFileSync("pnpm", ["exec", "prisma", "generate"], {
+  stdio: "inherit",
+  env: process.env,
+});
+
+execFileSync(process.execPath, [path.resolve(process.cwd(), "scripts/ensure-whatsapp-browser.js")], {
+  stdio: "inherit",
+  env: process.env,
+});
+
+const nextBin = path.resolve(process.cwd(), "node_modules/next/dist/bin/next");
+
+const child = spawn(process.execPath, [nextBin, "dev", ...args], {
+  stdio: "inherit",
+  env: process.env,
+});
+
+child.on("exit", (code, signal) => {
+  if (signal) {
+    process.kill(process.pid, signal);
+    return;
+  }
+  process.exit(code ?? 0);
+});

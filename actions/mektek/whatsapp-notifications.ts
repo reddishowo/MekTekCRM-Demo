@@ -1,0 +1,134 @@
+"use server";
+
+import { buildMektekInvoiceData, renderMektekInvoicePdf, renderMektekReceiptPdf } from "@/actions/mektek/invoice-pdf";
+import { areExternalApisDisabled } from "@/lib/external-apis";
+import { sendWhatsAppMessage } from "@/lib/whatsapp";
+import { getWhatsAppState } from "@/lib/whatsapp/client";
+
+type ServiceOrderSummary = {
+  id: string;
+  content?: string | null;
+  createdAt?: Date | null;
+  tags?: unknown;
+};
+
+function parseTags(tags: unknown): Record<string, unknown> {
+  if (!tags || typeof tags !== "object" || Array.isArray(tags)) return {};
+  return tags as Record<string, unknown>;
+}
+
+function buildContext(order: ServiceOrderSummary) {
+  const tags = parseTags(order.tags);
+  const customerName =
+    (tags.customerName as string | undefined) ||
+    "Customer";
+  const vehicle = (tags.vehicle as string | undefined) || "Vehicle";
+  const phone = (tags.phone as string | undefined) || "";
+
+  return { customerName, vehicle, phone, tags };
+}
+
+function applyTemplate(template: string, context: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (_, key) => context[key] ?? "");
+}
+
+const DEFAULT_NEW_ORDER_TEMPLATE = [
+  "Halo {customerName},",
+  "",
+  "Terima kasih, pesanan servis kendaraan {vehicle} sudah kami terima di Mektek.",
+  "",
+  "Tim kami akan melakukan pengecekan awal dan memperbarui progres servis secara berkala.",
+  "",
+  "Cek status servis Anda di:",
+  "{trackingLink}",
+  "",
+  "Simpan link ini untuk melihat status, estimasi, dan catatan pengerjaan terbaru.",
+  "",
+  "Terima kasih telah mempercayai Mektek.",
+].join("\n");
+
+const DEFAULT_COMPLETED_TEMPLATE = [
+  "Halo {customerName},",
+  "",
+  "Servis kendaraan {vehicle} Anda sudah selesai.",
+  "",
+  "Invoice dan struk kami lampirkan pada pesan ini. Ringkasan status servis tetap bisa dicek melalui link berikut:",
+  "{trackingLink}",
+  "",
+  "Silakan hubungi kami jika ada pertanyaan sebelum pengambilan kendaraan.",
+  "",
+  "Terima kasih telah mempercayai Mektek.",
+].join("\n");
+
+export async function notifyMektekOrderCreated(params: {
+  order: ServiceOrderSummary;
+  trackingLink: string;
+}) {
+  const context = buildContext(params.order);
+  if (!context.phone) return { ok: false, error: "No phone" };
+  if (areExternalApisDisabled()) return { ok: false, error: "External APIs are disabled" };
+  if (getWhatsAppState().status !== "ready") {
+    return { ok: false, error: "WhatsApp session is not ready" };
+  }
+
+  const messageTemplate =
+    (context.tags.whatsappNewOrderTemplate as string | undefined) ||
+    DEFAULT_NEW_ORDER_TEMPLATE;
+
+  const message = applyTemplate(messageTemplate, {
+    customerName: context.customerName,
+    vehicle: context.vehicle,
+    trackingLink: params.trackingLink,
+  });
+
+  return sendWhatsAppMessage({ to: context.phone, message });
+}
+
+export async function notifyMektekOrderCompleted(params: {
+  order: ServiceOrderSummary;
+  trackingLink: string;
+}) {
+  const context = buildContext(params.order);
+  if (!context.phone) return { ok: false, error: "No phone" };
+  if (areExternalApisDisabled()) return { ok: false, error: "External APIs are disabled" };
+  if (getWhatsAppState().status !== "ready") {
+    return { ok: false, error: "WhatsApp session is not ready" };
+  }
+
+  const messageTemplate =
+    (context.tags.whatsappCompletedTemplate as string | undefined) ||
+    DEFAULT_COMPLETED_TEMPLATE;
+
+  const message = applyTemplate(messageTemplate, {
+    customerName: context.customerName,
+    vehicle: context.vehicle,
+    trackingLink: params.trackingLink,
+  });
+
+  const invoiceData = buildMektekInvoiceData(params.order);
+  const [invoiceRaw, receiptRaw] = await Promise.all([
+    renderMektekInvoicePdf(invoiceData),
+    renderMektekReceiptPdf(invoiceData),
+  ]);
+  const invoicePdf = Buffer.from(invoiceRaw);
+  const receiptPdf = Buffer.from(receiptRaw);
+
+  return sendWhatsAppMessage({
+    to: context.phone,
+    message,
+    media: [
+      {
+        mimeType: "application/pdf",
+        filename: `invoice-${params.order.id.slice(0, 8)}.pdf`,
+        data: invoicePdf,
+        caption: "Invoice",
+      },
+      {
+        mimeType: "application/pdf",
+        filename: `struk-${params.order.id.slice(0, 8)}.pdf`,
+        data: receiptPdf,
+        caption: "Struk",
+      },
+    ],
+  });
+}

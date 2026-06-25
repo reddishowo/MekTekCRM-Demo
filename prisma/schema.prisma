@@ -1,0 +1,169 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum taskStatus {
+  ACTIVE
+  PENDING
+  COMPLETE
+}
+
+enum ActiveStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+}
+
+enum MektekStaffRole {
+  CS
+  TECHNICIAN
+}
+
+enum CatalogServiceLinkSource {
+  ADMIN_ASSIGN
+}
+
+enum Language {
+  cz
+  en
+  de
+  uk
+}
+
+model Users {
+  id               String       @id @default(uuid()) @db.Uuid
+  v                Int          @default(0) @map("__v")
+  account_name     String?
+  avatar           String?
+  email            String       @unique
+  is_account_admin Boolean      @default(false)
+  is_admin         Boolean      @default(false)
+  mektekRole       MektekStaffRole?
+  created_on       DateTime     @default(now())
+  lastLoginAt      DateTime?
+  name             String?
+  password         String?
+  phone            String?
+  phoneNormalized  String?      @unique
+  username         String?
+  userStatus       ActiveStatus @default(PENDING)
+  userLanguage     Language     @default(en)
+
+  tasksComment       tasksComments[]
+  crm_accounts_tasks crm_Accounts_Tasks[]
+  customerProfile    CatalogCustomer?
+
+  @@index([email])
+  @@index([phoneNormalized])
+  @@index([userStatus])
+  @@index([userLanguage])
+  @@index([is_admin])
+  @@index([is_account_admin])
+  @@index([mektekRole])
+  @@index([created_on])
+  @@index([lastLoginAt])
+}
+
+model crm_Accounts_Tasks {
+  id         String      @id @default(uuid()) @db.Uuid
+  v          Int         @map("__v")
+  content    String?
+  createdAt  DateTime?   @default(now())
+  createdBy  String?     @db.Uuid
+  updatedAt  DateTime?   @updatedAt
+  updatedBy  String?     @db.Uuid
+  dueDateAt  DateTime?   @default(now())
+  priority   String
+  tags       Json?       @db.JsonB
+  title      String
+  likes      BigInt?     @default(0)
+  user       String?     @db.Uuid
+  taskStatus taskStatus? @default(ACTIVE)
+
+  comments            tasksComments[]
+  assigned_user       Users?              @relation(fields: [user], references: [id])
+  catalogServiceLinks CatalogServiceLink[]
+
+  @@index([user])
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@index([priority])
+  @@index([taskStatus])
+  @@index([dueDateAt])
+  @@index([createdAt])
+}
+
+model tasksComments {
+  id                        String   @id @default(uuid()) @db.Uuid
+  v                         Int      @map("__v")
+  comment                   String
+  createdAt                 DateTime @default(now())
+  task                      String   @db.Uuid
+  user                      String   @db.Uuid
+  assigned_crm_account_task String?  @db.Uuid
+
+  assigned_crm_account_task_task crm_Accounts_Tasks? @relation(fields: [assigned_crm_account_task], references: [id])
+  assigned_user                  Users?              @relation(fields: [user], references: [id])
+
+  @@index([task])
+  @@index([user])
+  @@index([assigned_crm_account_task])
+}
+
+model CatalogCustomer {
+  id              String   @id @default(uuid()) @db.Uuid
+  username        String
+  phone           String
+  phoneNormalized String   @unique
+  userId          String?  @unique @db.Uuid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user         Users?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  serviceLinks CatalogServiceLink[]
+
+  @@index([phoneNormalized])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model CatalogItem {
+  id                String   @id
+  machine           String
+  rowNumber         Int
+  illustration      String?
+  imagePath         String?
+  partNumber        String?
+  catalogPartNumber String?
+  description       String
+  quantity          String?
+  price             Int?
+  remark            String?
+  searchText        String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([machine])
+  @@index([description])
+}
+
+model CatalogServiceLink {
+  id             String                   @id @default(uuid()) @db.Uuid
+  customerId     String                   @db.Uuid
+  serviceOrderId String                   @db.Uuid
+  source         CatalogServiceLinkSource
+  token          String?
+  createdAt      DateTime                 @default(now())
+
+  customer     CatalogCustomer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  serviceOrder crm_Accounts_Tasks @relation(fields: [serviceOrderId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, serviceOrderId])
+  @@index([customerId])
+  @@index([serviceOrderId])
+  @@index([source])
+}
